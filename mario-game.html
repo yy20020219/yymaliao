@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>简化版马里奥</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            background-color: #1a1a2e;
+            font-family: Arial, sans-serif;
+            color: white;
+            padding: 10px;
+        }
+        
+        .game-container {
+            position: relative;
+            width: 100%;
+            max-width: 800px;
+            box-shadow: 0 0 20px rgba(0, 0, 0, 0.5);
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        
+        #gameCanvas {
+            display: block;
+            width: 100%;
+            height: auto;
+            background-color: #5c94fc;
+        }
+        
+        .ui-overlay {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            right: 10px;
+            display: flex;
+            justify-content: space-between;
+            pointer-events: none;
+        }
+        
+        .score-display {
+            background-color: rgba(0, 0, 0, 0.5);
+            padding: 5px 15px;
+            border-radius: 5px;
+            font-size: 18px;
+            font-weight: bold;
+        }
+        
+        .game-title {
+            text-align: center;
+            margin-bottom: 10px;
+            font-size: 24px;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
+        }
+        
+        .controls-info {
+            margin-top: 15px;
+            text-align: center;
+            font-size: 14px;
+            color: #ccc;
+        }
+        
+        .controls-info span {
+            margin: 0 10px;
+        }
+        
+        #startScreen, #gameOverScreen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.8);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            z-index: 10;
+        }
+        
+        #startScreen h1, #gameOverScreen h1 {
+            font-size: 36px;
+            margin-bottom: 20px;
+            color: #ffcc00;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
+        }
+        
+        #startScreen p, #gameOverScreen p {
+            font-size: 18px;
+            margin-bottom: 10px;
+        }
+        
+        #startButton, #restartButton {
+            margin-top: 20px;
+            padding: 12px 30px;
+            font-size: 20px;
+            background-color: #ff5500;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            pointer-events: auto;
+            transition: background-color 0.3s;
+        }
+        
+        #startButton:hover, #restartButton:hover {
+            background-color: #ff7733;
+        }
+        
+        #finalScore {
+            font-size: 24px;
+            color: #ffcc00;
+            font-weight: bold;
+        }
+        
+        @media (max-width: 600px) {
+            .game-title {
+                font-size: 20px;
+            }
+            
+            .score-display {
+                font-size: 14px;
+                padding: 3px 10px;
+            }
+            
+            .controls-info {
+                font-size: 12px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <h1 class="game-title">简化版马里奥</h1>
+    
+    <div class="game-container">
+        <canvas id="gameCanvas" width="800" height="400"></canvas>
+        
+        <div class="ui-overlay">
+            <div class="score-display">分数: <span id="score">0</span></div>
+        </div>
+        
+        <div id="startScreen">
+            <h1>简化版马里奥</h1>
+            <p>欢迎来到简化版马里奥游戏！</p>
+            <p>收集金币，躲避或踩敌人</p>
+            <p>获得最高分！</p>
+            <button id="startButton">开始游戏</button>
+        </div>
+        
+        <div id="gameOverScreen" style="display: none;">
+            <h1>游戏结束</h1>
+            <p>你的最终得分:</p>
+            <p id="finalScore">0</p>
+            <button id="restartButton">重新开始</button>
+        </div>
+    </div>
+    
+    <div class="controls-info">
+        <span>← → 移动</span>
+        <span>空格/↑ 跳跃</span>
+        <span>踩敌人得分</span>
+    </div>
+
+    <script>
+        // 游戏常量
+        const GRAVITY = 0.5;
+        const FRICTION = 0.8;
+        const PLAYER_SPEED = 5;
+        const JUMP_FORCE = -12;
+        const ENEMY_SPEED = 1.5;
+        
+        // 游戏状态
+        let gameState = 'start'; // start, playing, gameOver
+        let score = 0;
+        let gameFrame = 0;
+        
+        // 获取DOM元素
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+        const startScreen = document.getElementById('startScreen');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+        const finalScoreElement = document.getElementById('finalScore');
+        const startButton = document.getElementById('startButton');
+        const restartButton = document.getElementById('restartButton');
+        
+        // 键盘输入状态
+        const keys = {
+            left: false,
+            right: false,
+            up: false,
+            space: false
+        };
+        
+        // 玩家类
+        class Player {
+            constructor(x, y, width, height) {
+                this.x = x;
+                this.y = y;
+                this.width = width;
+                this.height = height;
+                this.velocityX = 0;
+                this.velocityY = 0;
+                this.isOnGround = false;
+                this.color = '#0077ff';
+            }
+            
+            // 更新玩家状态
+            update(platforms, enemies, coins) {
+                // 应用重力
+                this.velocityY += GRAVITY;
+                
+                // 应用摩擦力
+                this.velocityX *= FRICTION;
+                
+                // 处理水平移动
+                if (keys.left) {
+                    this.velocityX = -PLAYER_SPEED;
+                }
+                if (keys.right) {
+                    this.velocityX = PLAYER_SPEED;
+                }
+                
+                // 处理跳跃
+                if ((keys.up || keys.space) && this.isOnGround) {
+                    this.velocityY = JUMP_FORCE;
+                    this.isOnGround = false;
+                }
+                
+                // 更新位置
+                this.x += this.velocityX;
+                this.y += this.velocityY;
+                
+                // 边界检测
+                if (this.x < 0) {
+                    this.x = 0;
+                }
+                if (this.x + this.width > canvas.width) {
+                    this.x = canvas.width - this.width;
+                }
+                
+                // 平台碰撞检测
+                this.isOnGround = false;
+                this.checkPlatformCollision(platforms);
+                
+                // 敌人碰撞检测
+                this.checkEnemyCollision(enemies);
+                
+                // 金币碰撞检测
+                this.checkCoinCollision(coins);
+                
+                // 掉落检测
+                if (this.y > canvas.height) {
+                    gameState = 'gameOver';
+                }
+            }
+            
+            // 平台碰撞检测
+            checkPlatformCollision(platforms) {
+                for (const platform of platforms) {
+                    if (this.checkCollision(platform)) {
+                        // 从上方碰撞
+                        if (this.velocityY > 0 && this.y + this.height - this.velocityY <= platform.y) {
+                            this.y = platform.y - this.height;
+                            this.velocityY = 0;
+                            this.isOnGround = true;
+                        }
+                        // 从下方碰撞
+                        else if (this.velocityY < 0 && this.y - this.velocityY >= platform.y + platform.height) {
+                            this.y = platform.y + platform.height;
+                            this.velocityY = 0;
+                        }
+                        // 从左侧碰撞
+                        else if (this.velocityX > 0 && this.x + this.width - this.velocityX <= platform.x) {
+                            this.x = platform.x - this.width;
+                            this.velocityX = 0;
+                        }
+                        // 从右侧碰撞
+                        else if (this.velocityX < 0 && this.x - this.velocityX >= platform.x + platform.width) {
+                            this.x = platform.x + platform.width;
+                            this.velocityX = 0;
+                        }
+                    }
+                }
+            }
+            
+            // 敌人碰撞检测
+            checkEnemyCollision(enemies) {
+                for (let i = enemies.length - 1; i >= 0; i--) {
+                    const enemy = enemies[i];
+                    if (this.checkCollision(enemy)) {
+                        // 从上方踩敌人
+                        if (this.velocityY > 0 && this.y + this.height - this.velocityY <= enemy.y + enemy.height / 2) {
+                            this.y = enemy.y - this.height;
+                            this.velocityY = JUMP_FORCE * 0.7; // 踩敌人后小跳
+                            enemies.splice(i, 1);
+                            score += 100;
+                            updateScore();
+                        } else {
+                            // 从其他方向碰撞，游戏结束
+                            gameState = 'gameOver';
+                        }
+                    }
+                }
+            }
+            
+            // 金币碰撞检测
+            checkCoinCollision(coins) {
+                for (let i = coins.length - 1; i >= 0; i--) {
+                    const coin = coins[i];
+                    if (this.checkCollision(coin)) {
+                        coins.splice(i, 1);
+                        score += 50;
+                        updateScore();
+                    }
+                }
+            }
+            
+            // 碰撞检测辅助函数
+            checkCollision(obj) {
+                return this.x < obj.x + obj.width &&
+                       this.x + this.width > obj.x &&
+                       this.y < obj.y + obj.height &&
+                       this.y + this.height > obj.y;
+            }
+            
+            // 绘制玩家
+            draw() {
+                ctx.fillStyle = this.color;
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+                
+                // 绘制眼睛
+                ctx.fillStyle = 'white';
+                ctx.fillRect(this.x + 5, this.y + 8, 8, 8);
+                ctx.fillRect(this.x + 27, this.y + 8, 8, 8);
+                
+                ctx.fillStyle = 'black';
+                ctx.fillRect(this.x + 10, this.y + 12, 4, 4);
+                ctx.fillRect(this.x + 32, this.y + 12, 4, 4);
+            }
+            
+            // 重置玩家位置
+            reset() {
+                this.x = 100;
+                this.y = 250;
+                this.velocityX = 0;
+                this.velocityY = 0;
+                this.isOnGround = false;
+            }
+        }
+        
+        // 平台类
+        class Platform {
+            constructor(x, y, width, height, color = '#8b4513') {
+                this.x = x;
+                this.y = y;
+                this.width = width;
+                this.height = height;
+                this.color = color;
+            }
+            
+            // 绘制平台
+            draw() {
+                // 主体
+                ctx.fillStyle = this.color;
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+                
+                // 顶部草地效果
+                if (this.color === '#8b4513') {
+                    ctx.fillStyle = '#228b22';
+                    ctx.fillRect(this.x, this.y, this.width, 8);
+                }
+            }
+        }
+        
+        // 金币类
+        class Coin {
+            constructor(x, y, radius = 10) {
+                this.x = x;
+                this.y = y;
+                this.radius = radius;
+                this.width = radius * 2;
+                this.height = radius * 2;
+                this.animationOffset = Math.random() * Math.PI * 2;
+            }
+            
+            // 绘制金币（带闪烁效果）
+            draw() {
+                const pulse = Math.sin(gameFrame * 0.1 + this.animationOffset) * 0.3 + 0.7;
+                
+                // 外环
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = `rgba(255, 204, 0, ${pulse})`;
+                ctx.fill();
+                ctx.strokeStyle = '#cc9900';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+                
+                // 内部高光
+                ctx.beginPath();
+                ctx.arc(this.x - 3, this.y - 3, this.radius * 0.4, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+                ctx.fill();
+            }
+        }
+        
+        // 敌人类
+        class Enemy {
+            constructor(x, y, width, height, platform) {
+                this.x = x;
+                this.y = y;
+                this.width = width;
+                this.height = height;
+                this.velocityX = ENEMY_SPEED;
+                this.color = '#ff0000';
+                this.platform = platform;
+            }
+            
+            // 更新敌人状态
+            update() {
+                // 水平移动
+                this.x += this.velocityX;
+                
+                // 边界检测（在平台范围内巡逻）
+                if (this.x <= this.platform.x || 
+                    this.x + this.width >= this.platform.x + this.platform.width) {
+                    this.velocityX = -this.velocityX;
+                }
+            }
+            
+            // 绘制敌人
+            draw() {
+                // 主体
+                ctx.fillStyle = this.color;
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+                
+                // 眼睛
+                ctx.fillStyle = 'white';
+                ctx.fillRect(this.x + 5, this.y + 8, 10, 10);
+                ctx.fillRect(this.x + 25, this.y + 8, 10, 10);
+                
+                ctx.fillStyle = 'black';
+                ctx.fillRect(this.x + 10, this.y + 12, 4, 4);
+                ctx.fillRect(this.x + 30, this.y + 12, 4, 4);
+                
+                // 嘴巴
+                ctx.fillStyle = '#8b0000';
+                ctx.fillRect(this.x + 12, this.y + 25, 16, 6);
+            }
+        }
+        
+        // 游戏对象
+        let player;
+        let platforms = [];
+        let coins = [];
+        let enemies = [];
+        
+        // 初始化游戏
+        function initGame() {
+            // 重置分数
+            score = 0;
+            updateScore();
+            
+            // 重置游戏帧计数
+            gameFrame = 0;
+            
+            // 创建玩家
+            player = new Player(100, 250, 40, 40);
+            
+            // 创建平台
+            platforms = [
+                // 地面
+                new Platform(0, 350, 800, 50),
+                // 悬浮平台
+                new Platform(150, 280, 100, 20),
+                new Platform(350, 220, 120, 20),
+                new Platform(550, 280, 100, 20),
+                new Platform(250, 150, 150, 20),
+                new Platform(500, 120, 120, 20),
+            ];
+            
+            // 创建金币
+            coins = [
+                new Coin(200, 240),
+                new Coin(410, 180),
+                new Coin(600, 240),
+                new Coin(325, 110),
+                new Coin(560, 80),
+                new Coin(100, 310),
+                new Coin(700, 310),
+                new Coin(300, 310),
+            ];
+            
+            // 创建敌人
+            enemies = [
+                new Enemy(150, 240, 40, 40, platforms[1]),
+                new Enemy(350, 180, 40, 40, platforms[2]),
+                new Enemy(550, 240, 40, 40, platforms[3]),
+                new Enemy(250, 110, 40, 40, platforms[4]),
+                new Enemy(500, 80, 40, 40, platforms[5]),
+            ];
+        }
+        
+        // 更新分数显示
+        function updateScore() {
+            scoreElement.textContent = score;
+        }
+        
+        // 绘制背景
+        function drawBackground() {
+            // 渐变天空
+            const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+            gradient.addColorStop(0, '#87CEEB');
+            gradient.addColorStop(1, '#98D8C8');
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // 云朵
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+            drawCloud(100, 60, 40);
+            drawCloud(300, 80, 30);
+            drawCloud(500, 40, 50);
+            drawCloud(700, 90, 35);
+        }
+        
+        // 绘制云朵
+        function drawCloud(x, y, size) {
+            ctx.beginPath();
+            ctx.arc(x, y, size, 0, Math.PI * 2);
+            ctx.arc(x + size * 1.5, y - size * 0.2, size * 0.8, 0, Math.PI * 2);
+            ctx.arc(x + size * 3, y, size * 0.9, 0, Math.PI * 2);
+            ctx.arc(x + size * 1.5, y + size * 0.3, size * 0.7, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        
+        // 游戏主循环
+        function gameLoop() {
+            gameFrame++;
+            
+            // 清除画布
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // 绘制背景
+            drawBackground();
+            
+            if (gameState === 'playing') {
+                // 更新玩家
+                player.update(platforms, enemies, coins);
+                
+                // 更新敌人
+                for (const enemy of enemies) {
+                    enemy.update();
+                }
+                
+                // 检查游戏结束
+                if (gameState === 'gameOver') {
+                    showGameOver();
+                }
+            }
+            
+            // 绘制平台
+            for (const platform of platforms) {
+                platform.draw();
+            }
+            
+            // 绘制金币
+            for (const coin of coins) {
+                coin.draw();
+            }
+            
+            // 绘制敌人
+            for (const enemy of enemies) {
+                enemy.draw();
+            }
+            
+            // 绘制玩家
+            if (player) {
+                player.draw();
+            }
+            
+            // 请求下一帧
+            requestAnimationFrame(gameLoop);
+        }
+        
+        // 显示游戏结束界面
+        function showGameOver() {
+            finalScoreElement.textContent = score;
+            gameOverScreen.style.display = 'flex';
+        }
+        
+        // 开始游戏
+        function startGame() {
+            gameState = 'playing';
+            initGame();
+            startScreen.style.display = 'none';
+            gameOverScreen.style.display = 'none';
+        }
+        
+        // 重新开始游戏
+        function restartGame() {
+            gameState = 'playing';
+            initGame();
+            gameOverScreen.style.display = 'none';
+        }
+        
+        // 键盘事件监听
+        document.addEventListener('keydown', (e) => {
+            switch(e.code) {
+                case 'ArrowLeft':
+                    keys.left = true;
+                    break;
+                case 'ArrowRight':
+                    keys.right = true;
+                    break;
+                case 'ArrowUp':
+                    keys.up = true;
+                    break;
+                case 'Space':
+                    keys.space = true;
+                    e.preventDefault(); // 防止页面滚动
+                    break;
+            }
+        });
+        
+        document.addEventListener('keyup', (e) => {
+            switch(e.code) {
+                case 'ArrowLeft':
+                    keys.left = false;
+                    break;
+                case 'ArrowRight':
+                    keys.right = false;
+                    break;
+                case 'ArrowUp':
+                    keys.up = false;
+                    break;
+                case 'Space':
+                    keys.space = false;
+                    break;
+            }
+        });
+        
+        // 按钮事件监听
+        startButton.addEventListener('click', startGame);
+        restartButton.addEventListener('click', restartGame);
+        
+        // 响应式调整
+        function resizeCanvas() {
+            const container = canvas.parentElement;
+            const maxWidth = Math.min(container.clientWidth, 800);
+            const scale = maxWidth / 800;
+            
+            canvas.style.width = maxWidth + 'px';
+            canvas.style.height = (400 * scale) + 'px';
+        }
+        
+        // 监听窗口大小变化
+        window.addEventListener('resize', resizeCanvas);
+        
+        // 初始化画布大小
+        resizeCanvas();
+        
+        // 启动游戏循环
+        gameLoop();
+    </script>
+</body>
+</html>
