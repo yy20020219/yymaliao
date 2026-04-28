@@ -175,16 +175,18 @@
 
     <script>
         // 游戏常量
-        const GRAVITY = 0.5;
-        const FRICTION = 0.8;
-        const PLAYER_SPEED = 5;
-        const JUMP_FORCE = -12;
-        const ENEMY_SPEED = 1.5;
+        const GRAVITY = 0.35;
+        const FRICTION = 0.85;
+        const PLAYER_SPEED = 3;
+        const JUMP_FORCE = -10;
+        const ENEMY_SPEED = 0.8;
         
         // 游戏状态
         let gameState = 'start'; // start, playing, gameOver
         let score = 0;
         let gameFrame = 0;
+        let lastTime = 0;
+        let deltaTime = 0;
         
         // 获取DOM元素
         const canvas = document.getElementById('gameCanvas');
@@ -219,11 +221,14 @@
             
             // 更新玩家状态
             update(platforms, enemies, coins) {
+                // 时间缩放因子（基于60fps）
+                const timeScale = deltaTime * 60;
+                
                 // 应用重力
-                this.velocityY += GRAVITY;
+                this.velocityY += GRAVITY * timeScale;
                 
                 // 应用摩擦力
-                this.velocityX *= FRICTION;
+                this.velocityX *= Math.pow(FRICTION, timeScale);
                 
                 // 处理水平移动
                 if (keys.left) {
@@ -240,8 +245,8 @@
                 }
                 
                 // 更新位置
-                this.x += this.velocityX;
-                this.y += this.velocityY;
+                this.x += this.velocityX * timeScale;
+                this.y += this.velocityY * timeScale;
                 
                 // 边界检测
                 if (this.x < 0) {
@@ -431,13 +436,22 @@
             
             // 更新敌人状态
             update() {
+                // 时间缩放因子（基于60fps）
+                const timeScale = deltaTime * 60;
+                
                 // 水平移动
-                this.x += this.velocityX;
+                this.x += this.velocityX * timeScale;
                 
                 // 边界检测（在平台范围内巡逻）
                 if (this.x <= this.platform.x || 
                     this.x + this.width >= this.platform.x + this.platform.width) {
                     this.velocityX = -this.velocityX;
+                    // 确保敌人不会卡在边界
+                    if (this.x <= this.platform.x) {
+                        this.x = this.platform.x;
+                    } else {
+                        this.x = this.platform.x + this.platform.width - this.width;
+                    }
                 }
             }
             
@@ -547,7 +561,19 @@
         }
         
         // 游戏主循环
-        function gameLoop() {
+        function gameLoop(currentTime) {
+            // 计算时间增量
+            if (lastTime === 0) {
+                lastTime = currentTime;
+            }
+            deltaTime = (currentTime - lastTime) / 1000; // 转换为秒
+            lastTime = currentTime;
+            
+            // 限制最大时间增量，防止帧率骤降时的异常行为
+            if (deltaTime > 0.1) {
+                deltaTime = 0.1;
+            }
+            
             gameFrame++;
             
             // 清除画布
